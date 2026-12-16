@@ -1,0 +1,219 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#173d35">
+<title>My Budget</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f4ef;color:#173d35;font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{max-width:540px;margin:auto;padding:24px 16px 50px}
+h1{font-size:30px}
+h2{font-size:18px;margin-top:26px}
+.card{background:white;border-radius:18px;padding:16px;margin:12px 0}
+.hero{background:#173d35;color:white}
+.big{font-size:38px;font-weight:bold;letter-spacing:-1px;margin:8px 0}
+.small{font-size:13px;opacity:.85}
+.row{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:1px solid #e5e8e3}
+.row:last-child{border:0}
+.name{flex:1}
+input,button{font:inherit}
+input[type=number]{width:95px;padding:9px;text-align:right;border:1px solid #ccd5cc;border-radius:8px}
+input[type=checkbox]{width:24px;height:24px;accent-color:#24765d}
+input[type=month]{padding:9px;border:1px solid #ccd5cc;border-radius:8px;background:white}
+button{background:#dce8df;color:#173d35;border:0;border-radius:10px;padding:12px;margin:5px 0}
+progress{width:100%;accent-color:#76c6a2}
+.negative{color:#d33}
+.hero .negative{color:#ffb4a9}
+summary{cursor:pointer;font-weight:bold}
+</style>
+</head>
+<body>
+<main>
+<h1>My Budget</h1>
+<input type="month" id="month">
+<div class="card hero">
+<div class="small">Remaining monthly income</div>
+<div class="big" id="balance">$0.00</div>
+<progress id="progress" max="1" value="0"></progress>
+<p id="spent"></p>
+<div class="small" id="reserved"></div>
+</div>
+<h2>Monthly bills</h2>
+<div class="card" id="bills"></div>
+<h2>Food budget</h2>
+<div class="card">
+<div class="small">Remaining food allowance</div>
+<div class="big" id="food"></div>
+<div class="small" id="weekly"></div>
+<div id="foodRows"></div>
+</div>
+<h2>Other spending</h2>
+<div class="card" id="other"></div>
+<details class="card" id="setup">
+<summary>Budget settings</summary>
+<div id="settings"></div>
+</details>
+<button id="backup">Export backup</button>
+<button id="restore">Import backup</button>
+<input type="file" id="file" accept=".json" hidden>
+<p class="small" id="status">Your records are stored locally on this device. Export backups regularly.</p>
+</main>
+<script>
+const bills=[
+"Rent","Credit cards","Utilities and internet",
+"Cell phone","Transportation","Netflix",
+"Peacock","ChatGPT","iCloud","Apple Music","Uber One"
+];
+const categories=[
+"Groceries","Dining and delivery","Pet expenses",
+"Shopping and entertainment","Household and personal care",
+"Travel fund","Unexpected expenses","Extra savings or debt repayment"
+];
+const $=id=>document.getElementById(id);
+const cash=n=>n.toLocaleString("en-US",{
+style:"currency",currency:"USD"
+});
+const number=v=>Math.max(0,Number(v)||0);
+let data={};
+try{
+data=JSON.parse(localStorage.getItem("my-budget-v1")||"{}");
+}catch(e){}
+const today=new Date();
+$("month").value=today.getFullYear()+"-"+String(today.getMonth()+1).padStart(2,"0");
+function current(){
+const m=$("month").value;
+if(!data[m]){
+const previous=Object.keys(data).filter(k=>k<m).sort().pop();
+const p=previous?data[previous]:null;
+data[m]={
+income:p?p.income:0,
+amounts:p?[...p.amounts]:bills.map(()=>0),
+limits:p?[...p.limits]:categories.map(()=>0),
+paid:bills.map(()=>false),
+used:categories.map(()=>0)
+};
+}
+return data[m];
+}
+function save(){
+try{
+localStorage.setItem("my-budget-v1",JSON.stringify(data));
+}catch(e){
+$("status").textContent="Storage unavailable. Export a backup before closing.";
+}
+}
+function update(){
+const r=current();
+const paid=r.amounts.reduce((s,v,i)=>s+(r.paid[i]?v:0),0);
+const total=r.amounts.reduce((s,v)=>s+v,0);
+const used=r.used.reduce((s,v)=>s+v,0);
+const remaining=r.income-paid-used;
+const food=r.limits[0]+r.limits[1];
+const foodLeft=food-r.used[0]-r.used[1];
+$("balance").textContent=cash(remaining);
+$("balance").classList.toggle("negative",remaining<0);
+$("progress").max=Math.max(1,r.income);
+$("progress").value=paid+used;
+$("spent").textContent=cash(paid+used)+" used of "+cash(r.income);
+$("reserved").textContent=cash(total-paid)+" unpaid bills | "+cash(r.income-total-used)+" left after reserving bills";
+$("food").textContent=cash(foodLeft);
+$("food").classList.toggle("negative",foodLeft<0);
+$("weekly").textContent=cash(food*12/52)+" weekly food budget";
+categories.forEach((x,i)=>{
+const el=$("left"+i);
+el.textContent=cash(r.limits[i]-r.used[i])+" left";
+el.classList.toggle("negative",r.used[i]>r.limits[i]);
+});
+save();
+}
+function render(){
+const r=current();
+$("bills").innerHTML=bills.map((name,i)=>
+`<label class="row">
+<input type="checkbox" data-paid="${i}" ${r.paid[i]?"checked":""}>
+<span class="name">${name}</span>
+<strong>${cash(r.amounts[i])}</strong>
+</label>`).join("");
+function spending(name,i){
+return `<div class="row">
+<div class="name">${name}<div class="small" id="left${i}"></div></div>
+<label class="small">Spent ($)
+<input type="number" min="0" step=".01" inputmode="decimal" data-used="${i}" value="${r.used[i]||""}" placeholder="0">
+</label></div>`;
+}
+$("foodRows").innerHTML=categories.slice(0,2).map(spending).join("");
+$("other").innerHTML=categories.slice(2).map((x,i)=>spending(x,i+2)).join("");
+function setting(name,key,i,value){
+return `<label class="row">
+<span class="name">${name}</span>
+<input type="number" min="0" step=".01" inputmode="decimal" data-key="${key}" data-index="${i}" value="${value}">
+</label>`;
+}
+$("settings").innerHTML=
+setting("Monthly take-home","income",0,r.income)+
+"<h3>Bill amounts</h3>"+
+bills.map((x,i)=>setting(x,"amounts",i,r.amounts[i])).join("")+
+"<h3>Spending allowances</h3>"+
+categories.map((x,i)=>setting(x,"limits",i,r.limits[i])).join("");
+if(!r.income)$("setup").open=true;
+update();
+}
+document.addEventListener("input",e=>{
+const t=e.target,r=current();
+if(t.dataset.paid!==undefined){
+r.paid[t.dataset.paid]=t.checked;
+update();
+}
+if(t.dataset.used!==undefined){
+r.used[t.dataset.used]=number(t.value);
+update();
+}
+});
+document.addEventListener("change",e=>{
+const t=e.target;
+if(t.id==="month"){render();return;}
+if(t.dataset.key){
+const r=current(),k=t.dataset.key;
+if(k==="income")r.income=number(t.value);
+else r[k][t.dataset.index]=number(t.value);
+render();
+}
+});
+$("backup").onclick=()=>{
+const a=document.createElement("a");
+a.href=URL.createObjectURL(new Blob(
+[JSON.stringify(data)],{type:"application/json"}
+));
+a.download="budget-backup.json";
+a.click();
+setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("restore").onclick=()=>$("file").click();
+$("file").onchange=async()=>{
+try{
+const x=JSON.parse(await $("file").files[0].text());
+const valid=x&&typeof x==="object"&&!Array.isArray(x)&&
+Object.entries(x).every(([k,r])=>
+/^\d{4}-\d{2}$/.test(k)&&r&&
+Number.isFinite(r.income)&&r.income>=0&&
+["amounts","limits","used"].every(a=>
+Array.isArray(r[a])&&
+r[a].length===(a==="amounts"?bills.length:categories.length)&&
+r[a].every(v=>Number.isFinite(v)&&v>=0))&&
+Array.isArray(r.paid)&&r.paid.length===bills.length&&
+r.paid.every(v=>typeof v==="boolean"));
+if(!valid)throw Error();
+if(confirm("Replace current records with this backup?")){
+data=x;render();
+}
+}catch(e){alert("Invalid backup file.");}
+$("file").value="";
+};
+render();
+</script>
+</body>
+</html>
